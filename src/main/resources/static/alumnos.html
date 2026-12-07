@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Alumnos · Colegio Matrícula</title>
+    <link rel="stylesheet" href="css/estilos.css">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
+    <script src="js/app.js"></script>
+</head>
+<body>
+
+<div id="navbar"></div>
+
+<main class="contenedor">
+    <div class="cabecera">
+        <div>
+            <h1>Alumnos</h1>
+            <p>Registro de alumnos, datos de su apoderado y situación académica por año escolar.</p>
+        </div>
+    </div>
+    <div id="crud"></div>
+</main>
+
+<script>
+    App.iniciar().then(function () {
+        var pantalla = App.crud({
+            url: '/api/alumnos',
+            nombre: 'alumno',
+            editable: true,
+            busqueda: 'q',
+            filtros: [
+                {
+                    nombre: 'anioId',
+                    id: 'anio',
+                    etiqueta: 'Año escolar',
+                    opciones: App.opciones.anios
+                },
+                {
+                    nombre: 'situacion',
+                    id: 'situacion',
+                    etiqueta: 'Situación en el año',
+                    todos: 'Todas',
+                    opciones: function () {
+                        return $.Deferred().resolve([
+                            { valor: 'SIN_MATRICULA', texto: 'Sin inscripción ni matrícula' },
+                            { valor: 'INSCRITA', texto: 'Inscritos (Pendientes de pago)' },
+                            { valor: 'MATRICULADA', texto: 'Matriculados' }
+                        ]).promise();
+                    }
+                }
+            ],
+            columnas: [
+                { titulo: 'DNI', valor: function (a) { return App.escapar(a.dni); } },
+                { titulo: 'Apellidos y nombres', valor: function (a) { return '<b>' + App.escapar(a.nombreCompleto) + '</b>'; } },
+                { titulo: 'Nacimiento', valor: function (a) { return App.fecha(a.fechaNacimiento); } },
+                { titulo: 'Apoderado', valor: function (a) { return App.escapar(a.apoderado); } },
+                { titulo: 'Teléfono', valor: function (a) { return App.escapar(a.telefonoApoderado); } },
+                { titulo: 'Correo', valor: function (a) { return App.escapar(a.correoApoderado); } },
+                {
+                    titulo: 'Situación (Año)',
+                    valor: function (a) {
+                        if (a.situacion === 'MATRICULADA') {
+                            return '<span class="etiqueta et-verde">Matriculado · ' + App.escapar(a.seccionActual) + '</span>';
+                        }
+                        if (a.situacion === 'INSCRITA') {
+                            return '<span class="etiqueta et-amarillo">Inscrito · ' + App.escapar(a.seccionActual) + '</span>';
+                        }
+                        var texto = 'Sin inscripción' + (a.tuvoAnulacionEnAnio ? ' (Anulada previa)' : '');
+                        return '<span class="etiqueta et-gris">' + App.escapar(texto) + '</span>';
+                    }
+                }
+            ],
+            accionesExtra: function (a) {
+                if (a.situacion === 'SIN_MATRICULA') {
+                    var anioId = $('#anio').val() || '';
+                    return '<a href="matricula.html?alumnoId=' + a.id + (anioId ? '&anioId=' + anioId : '') +
+                        '" class="btn btn-chico btn-verde" style="text-decoration:none;margin-right:4px">+ Inscribir</a>';
+                }
+                return '';
+            },
+            campos: [
+                { nombre: 'dni', etiqueta: 'DNI', requerido: true, max: 8, patron: '\\d{8}', placeholder: '8 dígitos' },
+                { nombre: 'fechaNacimiento', etiqueta: 'Fecha de nacimiento', tipo: 'date', requerido: true },
+                { nombre: 'nombres', etiqueta: 'Nombres', requerido: true, max: 80 },
+                { nombre: 'apellidos', etiqueta: 'Apellidos', requerido: true, max: 80 },
+                { nombre: 'apoderado', etiqueta: 'Apoderado (nombre completo)', requerido: true, max: 120 },
+                { nombre: 'telefonoApoderado', etiqueta: 'Teléfono del apoderado', max: 15, patron: '\\d{6,15}' },
+                { nombre: 'correoApoderado', etiqueta: 'Correo electrónico del apoderado', tipo: 'email', requerido: true, max: 120, placeholder: 'ejemplo@correo.com' }
+            ]
+        });
+
+        // WebSocket: si otra persona registra/edita/elimina un alumno o cambia su matrícula, se refresca solo
+        var espera;
+        App.escuchar('/topic/dashboard', function () {
+            clearTimeout(espera);
+            espera = setTimeout(function () { pantalla.recargar(); }, 300);
+        });
+    });
+</script>
+
+</body>
+</html>

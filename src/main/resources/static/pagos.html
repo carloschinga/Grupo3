@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Caja y Pagos · Colegio Matrícula</title>
+    <link rel="stylesheet" href="css/estilos.css">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
+    <script src="js/app.js"></script>
+    <style>
+        .dos-columnas-pagos { display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+        @media (max-width: 900px) { .dos-columnas-pagos { grid-template-columns: 1fr; } }
+        .resultados-alumnos { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--borde); border-radius: 5px; max-height: 260px; overflow-y: auto; background:#fff; }
+        .resultados-alumnos:empty { display: none; }
+        .resultados-alumnos li { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #f0f2f5; }
+        .resultados-alumnos li:hover { background-color: #eef3fa; }
+        .resultados-alumnos small { color: #888; }
+        .resumen-alumno { background: #fdfdfd; border: 1px solid var(--borde); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+        .resumen-alumno h3 { margin: 0 0 6px; font-size: 16px; color: var(--azul); }
+        .tarjeta-caja { background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: 18px; margin-bottom: 18px; }
+        .tarjeta-caja.destacada { border-left: 5px solid var(--acento); }
+        .tarjeta-caja.pagada { border-left: 5px solid var(--verde); background-color: #f7fbf8; }
+        .tarjeta-caja.anulada { border-left: 5px solid #94a3b8; background-color: #f8fafc; }
+        .badge-debe { background: #fdecea; color: var(--rojo); padding: 3px 8px; border-radius: 10px; font-weight: bold; font-size: 11px; }
+        .badge-pagado { background: #e7f6ec; color: var(--verde); padding: 3px 8px; border-radius: 10px; font-weight: bold; font-size: 11px; }
+        .badge-devuelta { background: #fef3c7; color: #b45309; padding: 3px 8px; border-radius: 10px; font-weight: bold; font-size: 11px; }
+        .badge-anulada { background: #e2e8f0; color: #475569; padding: 3px 8px; border-radius: 10px; font-weight: bold; font-size: 11px; }
+        .badge-bloqueado { background: #eee; color: #777; padding: 3px 8px; border-radius: 10px; font-size: 11px; }
+        .alerta-info { background: #eef4fc; border-left: 4px solid var(--azul-claro); padding: 12px 14px; border-radius: 4px; font-size: 13px; margin: 10px 0; }
+        .alerta-warning { background: #fff8e1; border-left: 4px solid var(--acento); padding: 12px 14px; border-radius: 4px; font-size: 13px; margin: 10px 0; }
+        .alerta-danger { background: #fef2f2; border-left: 4px solid var(--rojo); padding: 12px 14px; border-radius: 4px; font-size: 13px; margin: 10px 0; }
+        .grid-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin-bottom: 16px; }
+        .kpi-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; text-align: center; }
+        .kpi-box .val { font-size: 18px; font-weight: bold; color: var(--azul); }
+        .kpi-box .lbl { font-size: 11px; color: #64748b; text-transform: uppercase; }
+
+        .lista-recibos-devolucion {
+            border: 1px solid var(--borde);
+            border-radius: 6px;
+            max-height: 220px;
+            overflow-y: auto;
+            margin: 8px 0 12px;
+            background: #f8fafc;
+        }
+        .item-recibo-dev {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            border-bottom: 1px solid #e2e8f0;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .item-recibo-dev:last-child { border-bottom: none; }
+        .item-recibo-dev:hover { background: #eef4fc; }
+
+        /* Estilos del Recibo / Boleta Imprimible */
+        .recibo-impresion {
+            border: 2px dashed #94a3b8;
+            padding: 24px;
+            background: #fff;
+            border-radius: 8px;
+            font-family: 'Courier New', Courier, monospace;
+            color: #1e293b;
+        }
+        .recibo-cabecera { text-align: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 12px; margin-bottom: 14px; }
+        .recibo-cabecera h2 { margin: 0; font-size: 18px; }
+        .recibo-fila { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 13px; }
+        .recibo-total { border-top: 1px dashed #cbd5e1; border-bottom: 1px dashed #cbd5e1; padding: 8px 0; margin: 12px 0; font-size: 16px; font-weight: bold; }
+        .recibo-firmas {
+            display: flex;
+            justify-content: space-between;
+            gap: 24px;
+            margin-top: 34px;
+            padding-top: 10px;
+            font-size: 11px;
+            text-align: center;
+        }
+        .recibo-firma-linea {
+            flex: 1;
+            border-top: 1px solid #334155;
+            padding-top: 6px;
+        }
+        @media print {
+            .navbar, #toasts, .no-imprimir, .contenedor {
+                display: none !important;
+            }
+            body {
+                background: #fff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .modal-fondo {
+                position: static !important;
+                background: transparent !important;
+                padding: 0 !important;
+                display: block !important;
+                inset: auto !important;
+                overflow: visible !important;
+            }
+            .modal {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                max-width: 100% !important;
+                margin: 0 auto !important;
+                background: transparent !important;
+            }
+            .recibo-impresion {
+                border: 2px dashed #475569 !important;
+                padding: 24px !important;
+                max-width: 480px !important;
+                margin: 20px auto !important;
+                background: #fff !important;
+                page-break-inside: avoid !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div id="navbar"></div>
+
+<main class="contenedor">
+
+    <div class="cabecera no-imprimir">
+        <div>
+            <h1>Gestión Económica y Caja</h1>
+            <p>Cobro de derecho de matrícula, seguimiento de cuenta corriente mensual (Marzo a Diciembre) y boletas de devolución.</p>
+        </div>
+    </div>
+
+    <div class="dos-columnas-pagos">
+
+        <!-- COLUMNA IZQUIERDA: BUSCADOR DE ALUMNO / INSCRIPCIÓN -->
+        <div class="no-imprimir">
+            <div class="panel">
+                <h2>1. Buscar Alumno</h2>
+                <div class="campo">
+                    <label for="buscarAlumno">DNI o Apellidos</label>
+                    <input type="search" id="buscarAlumno" placeholder="Escribe DNI o apellido..." autocomplete="off">
+                    <ul class="resultados-alumnos" id="listaResultados"></ul>
+                </div>
+
+                <div id="panelAlumnoSeleccionado" hidden style="margin-top: 16px;">
+                    <div class="resumen-alumno">
+                        <small style="color: #64748b; text-transform: uppercase; font-weight: bold;">Alumno seleccionado</small>
+                        <h3 id="txtAlumnoNombre" style="margin-top:4px;"></h3>
+                        <div style="font-size: 13px; color: #475569; line-height: 1.4;">
+                            <div><b>DNI:</b> <span id="txtAlumnoDni"></span></div>
+                            <div><b>Sección:</b> <span id="txtSeccion"></span></div>
+                            <div><b>Año escolar:</b> <span id="txtAnio"></span></div>
+                            <div style="margin-top:6px;">
+                                <b>Estado:</b> <span id="badgeEstado"></span>
+                            </div>
+                        </div>
+                        <div id="contenedorBotonAnularCuenta" style="margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0;"></div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 20px;">
+                    <h3 style="font-size: 14px; margin-bottom: 8px; color: var(--azul);">Recibos y Boletas de Devolución</h3>
+                    <div id="ultimosRecibos" style="font-size: 12px; color: #666;">Cargando comprobantes...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- COLUMNA DERECHA: CAJA / CUENTA CORRIENTE -->
+        <div>
+
+            <!-- ESTADO INICIAL VACIO -->
+            <div class="panel" id="vistaVacia">
+                <div class="vacio" style="padding: 60px 20px;">
+                    <div style="font-size: 42px; margin-bottom: 10px;">💳</div>
+                    <h3>Selecciona un alumno o inscripción</h3>
+                    <p style="color: #666; max-width: 420px; margin: 0 auto;">
+                        Usa el buscador de la izquierda o entra desde la lista de matrículas para gestionar el cobro de matrícula, sus mensualidades y boletas de devolución.
+                    </p>
+                </div>
+            </div>
+
+            <!-- VISTA DETALLADA DEL ALUMNO -->
+            <div id="vistaDetalle" hidden>
+
+                <!-- BANNER SI LA MATRICULA FUE ANULADA -->
+                <div id="bannerMatriculaAnulada" class="alerta-danger" hidden style="margin-bottom:16px;">
+                    <div style="font-weight:bold; font-size:14px; color:var(--rojo); margin-bottom:4px;">
+                        🚫 Matrícula Anulada (Deuda Pendiente: S/ 0.00)
+                    </div>
+                    <div id="detalleAuditoriaAnulacion" style="color:#475569;"></div>
+                    <div id="listaBoletasDevolucionBanner" style="margin-top:8px;"></div>
+                </div>
+
+                <!-- 1. DERECHO DE MATRÍCULA -->
+                <div class="tarjeta-caja destacada" id="boxMatricula">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <h2 style="margin:0 0 4px; font-size:17px; color:var(--azul);">Derecho de Matrícula</h2>
+                            <p style="margin:0; color:#64748b; font-size:13px;">
+                                Formaliza la matrícula, ocupa vacante definitiva y apertura las 10 cuotas mensuales.
+                            </p>
+                        </div>
+                        <div style="text-align:right;">
+                            <span style="font-size: 20px; font-weight: bold; color: var(--azul);" id="txtMontoMatricula">S/ 100.00</span>
+                        </div>
+                    </div>
+
+                    <!-- Estado INSCRITO (Pendiente de pago) -->
+                    <div id="seccionCobrarMatricula" style="margin-top: 14px;">
+                        <div class="alerta-warning">
+                            ⚠️ El alumno está en estado <b>Inscrito</b>. La vacante se ocupará formalmente en la sección al procesar este pago.
+                        </div>
+                        <div class="fila" style="align-items:flex-end; margin-top:12px;">
+                            <div class="campo" style="max-width: 200px;">
+                                <label for="metodoPagoMatricula">Método de Pago</label>
+                                <select id="metodoPagoMatricula">
+                                    <option value="EFECTIVO">Efectivo</option>
+                                    <option value="TRANSFERENCIA">Transferencia</option>
+                                    <option value="TARJETA">Tarjeta</option>
+                                    <option value="YAPE/PLIN">Yape / Plin</option>
+                                </select>
+                            </div>
+                            <div>
+                                <button type="button" class="btn-verde" id="btnPagarMatricula">
+                                    💳 Cobrar Matrícula (<span class="monto-mat-btn">S/ 100.00</span>)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Estado INSCRITO que fue ANULADO sin pagar -->
+                    <div id="seccionMatriculaNoPagadaAnulada" hidden style="margin-top: 14px;">
+                        <div class="alerta-info" style="background:#f1f5f9; border-left-color:#64748b;">
+                            La inscripción fue anulada antes de realizar el pago del Derecho de Matrícula.
+                        </div>
+                    </div>
+
+                    <!-- Estado MATRICULADO (Ya pagó o fue devuelto) -->
+                    <div id="seccionMatriculaPagada" hidden style="margin-top: 14px;">
+                        <div class="alerta-info" id="alertaInfoMatriculaPagada" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <div id="textoEstadoReciboMatricula"></div>
+                            <div id="botonesReciboMatricula" style="display:flex; gap:6px;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. CUENTA CORRIENTE - MENSUALIDADES -->
+                <div class="panel" id="boxCuentaCorriente">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                        <div>
+                            <h2 style="margin:0; font-size:16px; color:var(--azul);">Cuenta Corriente · 10 Mensualidades (Marzo a Diciembre)</h2>
+                            <p style="margin:2px 0 0; color:#64748b; font-size:12px;">
+                                Orden preliminar estricto: cada mes requiere que el mes anterior figure como PAGADO.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Si está solo INSCRITO -->
+                    <div id="avisoCuentaBloqueada" class="alerta-warning" hidden>
+                        🔒 <b>Cuenta corriente no aperturada:</b> Las 10 cuotas mensuales se habilitarán automáticamente en cuanto se cobre el Derecho de Matrícula.
+                    </div>
+
+                    <!-- Si tiene cuotas generadas -->
+                    <div id="detalleCuotas" hidden>
+                        <div class="grid-kpis">
+                            <div class="kpi-box">
+                                <div class="val" id="kpiCuotasTotal">10</div>
+                                <div class="lbl">Cuotas Anuales</div>
+                            </div>
+                            <div class="kpi-box">
+                                <div class="val" style="color:var(--verde);" id="kpiCuotasPagadas">0</div>
+                                <div class="lbl">Pagadas Vigentes</div>
+                            </div>
+                            <div class="kpi-box">
+                                <div class="val" style="color:var(--naranja);" id="kpiCuotasPendientes">10</div>
+                                <div class="lbl">En Debe</div>
+                            </div>
+                            <div class="kpi-box">
+                                <div class="val" style="color:var(--verde);" id="kpiTotalPagado">S/ 0.00</div>
+                                <div class="lbl">Total Pagado Neto</div>
+                            </div>
+                            <div class="kpi-box">
+                                <div class="val" style="color:#b45309;" id="kpiTotalDevuelto">S/ 0.00</div>
+                                <div class="lbl">Total Devuelto</div>
+                            </div>
+                            <div class="kpi-box">
+                                <div class="val" style="color:var(--rojo);" id="kpiTotalDeuda">S/ 0.00</div>
+                                <div class="lbl">Deuda Pendiente</div>
+                            </div>
+                        </div>
+
+                        <div class="tabla-scroll">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>N°</th>
+                                        <th>Mes</th>
+                                        <th>Monto</th>
+                                        <th>Vencimiento</th>
+                                        <th>Estado</th>
+                                        <th>Comprobante(s)</th>
+                                        <th style="text-align:right;">Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tablaCuotas"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</main>
+
+<!-- MODAL DE RECIBO DE PAGO O BOLETA DE DEVOLUCION -->
+<div class="modal-fondo" id="modalRecibo" hidden>
+    <div class="modal" style="max-width: 520px;">
+        <div class="no-imprimir" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h2 style="margin:0; font-size:16px;" id="tituloModalComprobante">Comprobante de Caja</h2>
+            <button type="button" class="btn-gris btn-chico" id="btnCerrarModalRecibo">✕</button>
+        </div>
+
+        <div id="areaImpresionRecibo" class="recibo-impresion"></div>
+
+        <div class="modal-botones no-imprimir" style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+            <button type="button" class="btn-gris" id="btnImprimirRecibo">🖨 Imprimir</button>
+            <button type="button" class="btn" id="btnListoRecibo">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    var matriculaActualId = null;
+    var cuentaActual = null;
+
+    function cargarCuenta(id) {
+        if (!id) return;
+        matriculaActualId = id;
+
+        App.api('GET', '/api/pagos/cuenta/' + id)
+            .done(function (data) {
+                cuentaActual = data;
+                renderizarCuenta(data);
+                cargarUltimosRecibos(id);
+            })
+            .fail(function (xhr) {
+                App.toast(App.mensajeError(xhr), 'error');
+            });
+    }
+
+    function renderizarCuenta(cc) {
+        $('#vistaVacia').prop('hidden', true);
+        $('#vistaDetalle').prop('hidden', false);
+        $('#panelAlumnoSeleccionado').prop('hidden', false);
+
+        // Datos del alumno
+        $('#txtAlumnoNombre').text(cc.alumnoNombre);
+        $('#txtAlumnoDni').text(cc.alumnoDni);
+        $('#txtSeccion').text(cc.seccionDescripcion);
+        $('#txtAnio').text(cc.anio);
+
+        var esAnulada = cc.estadoMatricula === 'ANULADA';
+        var esMatriculada = cc.estadoMatricula === 'MATRICULADA';
+        var esInscrita = cc.estadoMatricula === 'INSCRITA';
+
+        // Badge de estado y botón de Anular
+        if (esMatriculada) {
+            $('#badgeEstado').html('<span class="badge-pagado">Matriculado</span>');
+        } else if (esInscrita) {
+            $('#badgeEstado').html('<span class="badge-debe" style="background:#fff3cd; color:#856404;">Inscrito (Pendiente de Matrícula)</span>');
+        } else {
+            $('#badgeEstado').html('<span class="badge-anulada">Anulada</span>');
+        }
+
+        var $btnAnularCont = $('#contenedorBotonAnularCuenta').empty();
+        if (!esAnulada) {
+            if (esMatriculada && !App.esAdmin()) {
+                $btnAnularCont.html('<button type="button" class="btn-gris btn-chico" style="width:100%;" disabled title="Solo el rol ADMIN puede anular matrículas con pagos registrados">🔒 Anular Matrícula (Solo ADMIN)</button>');
+            } else {
+                $btnAnularCont.html('<button type="button" class="btn-rojo btn-chico" id="btnAnularDesdeCuenta" style="width:100%;">🚫 Anular Matrícula</button>');
+            }
+            $btnAnularCont.prop('hidden', false);
+        } else {
+            $btnAnularCont.prop('hidden', true);
+        }
+
+        // Banner si la matrícula está ANULADA
+        if (esAnulada) {
+            $('#bannerMatriculaAnulada').prop('hidden', false);
+            var detTexto = '<b>Motivo:</b> ' + App.escapar(cc.motivoAnulacion || 'No especificado');
+            if (cc.anuladoPor) detTexto += ' · <b>Autorizado por:</b> ' + App.escapar(cc.anuladoPor);
+            if (cc.fechaAnulacion) detTexto += ' · <b>Fecha:</b> ' + App.fecha(cc.fechaAnulacion);
+            $('#detalleAuditoriaAnulacion').html(detTexto);
+
+            var boletasDev = (cc.recibos || []).filter(function (r) { return r.tipo === 'DEVOLUCION'; });
+            if (boletasDev.length > 0) {
+                var btnsDev = boletasDev.map(function (b) {
+                    return '<button type="button" class="btn-chico btn-gris btn-ver-recibo" data-recibo="' + b.id + '" style="margin-right:6px; margin-top:4px;">' +
+                        '🧾 Imprimir ' + App.escapar(b.numero) + ' (S/ ' + Number(b.monto).toFixed(2) + ')</button>';
+                }).join('');
+                $('#listaBoletasDevolucionBanner').html('<div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Boletas de Devolución emitidas:</div>' + btnsDev);
+            } else {
+                $('#listaBoletasDevolucionBanner').empty();
+            }
+        } else {
+            $('#bannerMatriculaAnulada').prop('hidden', true);
+        }
+
+        // 1. Bloque Derecho de Matrícula
+        $('#txtMontoMatricula').text('S/ ' + Number(cc.costoMatricula).toFixed(2));
+        $('.monto-mat-btn').text('S/ ' + Number(cc.costoMatricula).toFixed(2));
+
+        if (cc.matriculaPagada) {
+            $('#boxMatricula').removeClass('destacada anulada').addClass(esAnulada ? 'anulada' : 'pagada');
+            $('#seccionCobrarMatricula').prop('hidden', true);
+            $('#seccionMatriculaNoPagadaAnulada').prop('hidden', true);
+            $('#seccionMatriculaPagada').prop('hidden', false);
+
+            var fueDevueltoMat = cc.reciboMatriculaEstado === 'DEVUELTO';
+            if (fueDevueltoMat) {
+                $('#textoEstadoReciboMatricula').html(
+                    '↩️ <b>Derecho de matrícula DEVUELTO</b> · Recibo original: <s>' + App.escapar(cc.reciboMatriculaNumero || 'S/N') + '</s>' +
+                    (cc.boletaDevolucionMatriculaNumero ? ' → Boleta: <b style="color:var(--rojo);">' + App.escapar(cc.boletaDevolucionMatriculaNumero) + '</b>' : '')
+                );
+                var htmlBtns = '<button type="button" class="btn-gris btn-chico btn-ver-recibo" data-recibo="' + cc.reciboMatriculaId + '">📄 Ver ' + App.escapar(cc.reciboMatriculaNumero) + '</button>';
+                if (cc.boletaDevolucionMatriculaId) {
+                    htmlBtns += '<button type="button" class="btn-rojo btn-chico btn-ver-recibo" data-recibo="' + cc.boletaDevolucionMatriculaId + '">🧾 Boleta ' + App.escapar(cc.boletaDevolucionMatriculaNumero) + '</button>';
+                }
+                $('#botonesReciboMatricula').html(htmlBtns);
+            } else {
+                $('#textoEstadoReciboMatricula').html(
+                    '✅ <b>Derecho de matrícula cancelado</b> · Recibo: <b>' + App.escapar(cc.reciboMatriculaNumero || 'S/N') + '</b> · Fecha: ' + App.fecha(cc.fechaPagoMatricula)
+                );
+                $('#botonesReciboMatricula').html(
+                    '<button type="button" class="btn-gris btn-chico btn-ver-recibo" data-recibo="' + cc.reciboMatriculaId + '">📄 Ver Recibo</button>'
+                );
+            }
+        } else if (esAnulada) {
+            $('#boxMatricula').removeClass('pagada destacada').addClass('anulada');
+            $('#seccionCobrarMatricula').prop('hidden', true);
+            $('#seccionMatriculaPagada').prop('hidden', true);
+            $('#seccionMatriculaNoPagadaAnulada').prop('hidden', false);
+        } else {
+            $('#boxMatricula').removeClass('pagada anulada').addClass('destacada');
+            $('#seccionCobrarMatricula').prop('hidden', false);
+            $('#seccionMatriculaPagada').prop('hidden', true);
+            $('#seccionMatriculaNoPagadaAnulada').prop('hidden', true);
+        }
+
+        // 2. Bloque Cuenta Corriente (Mensualidades)
+        if (!cc.matriculaPagada && (!cc.cuotas || !cc.cuotas.length)) {
+            $('#avisoCuentaBloqueada').prop('hidden', esAnulada);
+            $('#detalleCuotas').prop('hidden', true);
+        } else {
+            $('#avisoCuentaBloqueada').prop('hidden', true);
+            $('#detalleCuotas').prop('hidden', false);
+
+            var pagadas = cc.cuotas.filter(function (c) { return c.estado === 'PAGADO'; }).length;
+            var pendientes = cc.cuotas.filter(function (c) { return c.estado === 'DEBE'; }).length;
+
+            $('#kpiCuotasTotal').text(cc.cuotas.length);
+            $('#kpiCuotasPagadas').text(pagadas);
+            $('#kpiCuotasPendientes').text(pendientes);
+            $('#kpiTotalPagado').text('S/ ' + Number(cc.totalPagado || 0).toFixed(2));
+            $('#kpiTotalDevuelto').text('S/ ' + Number(cc.totalDevuelto || 0).toFixed(2));
+            $('#kpiTotalDeuda').text('S/ ' + Number(cc.totalDeuda || 0).toFixed(2));
+
+            var $tbody = $('#tablaCuotas').empty();
+            if (!cc.cuotas.length) {
+                $tbody.append('<tr><td colspan="7" class="vacio">No hay cuotas configuradas</td></tr>');
+            } else {
+                cc.cuotas.forEach(function (c) {
+                    var estadoHtml = '';
+                    if (c.estado === 'PAGADO') {
+                        estadoHtml = '<span class="badge-pagado">PAGADO</span>';
+                    } else if (c.estado === 'DEVUELTA') {
+                        estadoHtml = '<span class="badge-devuelta">DEVUELTA</span>';
+                    } else if (c.estado === 'ANULADA') {
+                        estadoHtml = '<span class="badge-anulada">ANULADA (S/ 0.00)</span>';
+                    } else {
+                        estadoHtml = '<span class="badge-debe">DEBE</span>';
+                    }
+
+                    var reciboHtml = '—';
+                    if (c.reciboNumero) {
+                        if (c.estado === 'DEVUELTA' && c.boletaDevolucionNumero) {
+                            reciboHtml = '<s style="color:#888;">' + App.escapar(c.reciboNumero) + '</s> → <b style="color:var(--rojo);">' + App.escapar(c.boletaDevolucionNumero) + '</b>';
+                        } else {
+                            reciboHtml = '<b>' + App.escapar(c.reciboNumero) + '</b>';
+                        }
+                    }
+
+                    var accionHtml = '';
+                    if (c.estado === 'PAGADO') {
+                        accionHtml = '<button type="button" class="btn-gris btn-chico btn-ver-recibo" data-recibo="' + c.reciboId + '">📄 Recibo</button>';
+                    } else if (c.estado === 'DEVUELTA') {
+                        accionHtml = '<button type="button" class="btn-gris btn-chico btn-ver-recibo" data-recibo="' + c.reciboId + '" style="margin-right:4px;">📄 REC</button>';
+                        if (c.boletaDevolucionId) {
+                            accionHtml += '<button type="button" class="btn-rojo btn-chico btn-ver-recibo" data-recibo="' + c.boletaDevolucionId + '">🧾 ' + App.escapar(c.boletaDevolucionNumero) + '</button>';
+                        }
+                    } else if (c.estado === 'ANULADA') {
+                        accionHtml = '<span style="color:#94a3b8; font-size:12px;">Sin deuda</span>';
+                    } else if (c.pagable) {
+                        accionHtml = '<button type="button" class="btn-verde btn-chico btn-cobrar-cuota" data-id="' + c.id + '" data-mes="' + c.mes + '" data-monto="' + c.monto + '">💳 Cobrar S/ ' + Number(c.monto).toFixed(2) + '</button>';
+                    } else {
+                        accionHtml = '<button type="button" class="btn-gris btn-chico" disabled title="Debe cancelar el mes anterior primero">🔒 Bloqueado</button>';
+                    }
+
+                    $tbody.append(
+                        '<tr>' +
+                        '  <td>' + c.numeroCuota + '</td>' +
+                        '  <td><b>' + c.mes + '</b></td>' +
+                        '  <td>S/ ' + Number(c.monto).toFixed(2) + '</td>' +
+                        '  <td>' + (c.fechaVencimiento ? App.fecha(c.fechaVencimiento) : '—') + '</td>' +
+                        '  <td>' + estadoHtml + '</td>' +
+                        '  <td>' + reciboHtml + '</td>' +
+                        '  <td style="text-align:right;">' + accionHtml + '</td>' +
+                        '</tr>'
+                    );
+                });
+            }
+        }
+    }
+
+    function cobrarMatricula() {
+        if (!matriculaActualId) return;
+        var metodo = $('#metodoPagoMatricula').val();
+
+        $('#btnPagarMatricula').prop('disabled', true).text('Procesando...');
+
+        App.api('POST', '/api/pagos/matricula/' + matriculaActualId, { metodoPago: metodo })
+            .done(function (recibo) {
+                App.toast('✅ Derecho de matrícula pagado con éxito. Se generaron las 10 mensualidades.', 'ok');
+                mostrarReciboModal(recibo.id);
+                cargarCuenta(matriculaActualId);
+            })
+            .fail(function (xhr) {
+                App.toast(App.mensajeError(xhr), 'error');
+            })
+            .always(function () {
+                $('#btnPagarMatricula').prop('disabled', false).html('💳 Cobrar Matrícula (<span class="monto-mat-btn">' + ($('#txtMontoMatricula').text()) + '</span>)');
+            });
+    }
+
+    function cobrarCuota(cuotaId, mes, monto) {
+        if (!confirm('¿Confirmar cobro de la mensualidad de ' + mes + ' por S/ ' + Number(monto).toFixed(2) + '?')) {
+            return;
+        }
+
+        App.api('POST', '/api/pagos/cuota/' + cuotaId, { metodoPago: 'EFECTIVO' })
+            .done(function (recibo) {
+                App.toast('✅ Mensualidad de ' + mes + ' cancelada con éxito.', 'ok');
+                mostrarReciboModal(recibo.id);
+                cargarCuenta(matriculaActualId);
+            })
+            .fail(function (xhr) {
+                App.toast(App.mensajeError(xhr), 'error');
+            });
+    }
+
+    function mostrarReciboModal(reciboId) {
+        App.api('GET', '/api/pagos/recibos/' + reciboId)
+            .done(function (r) {
+                renderizarComprobanteImpresion(r);
+                $('#modalRecibo').prop('hidden', false);
+            })
+            .fail(function () {
+                App.toast('No se pudo cargar el comprobante', 'error');
+            });
+    }
+
+    function renderizarComprobanteImpresion(r) {
+        if (r.tipo === 'DEVOLUCION') {
+            $('#tituloModalComprobante').text('Boleta de Devolución / Nota de Crédito');
+            var htmlDev =
+                '<div class="recibo-cabecera">' +
+                '  <h2>🏫 COLEGIO — EDUCONTROL</h2>' +
+                '  <div style="font-size:12px; font-weight:bold; color:#b91c1c; margin-top:2px;">BOLETA DE DEVOLUCIÓN / NOTA DE CRÉDITO</div>' +
+                '  <div style="font-size:15px; font-weight:bold; margin-top:6px;">N° ' + App.escapar(r.numero) + '</div>' +
+                '</div>' +
+                '<div class="recibo-fila"><span>Fecha de emisión:</span><b>' + App.fecha(r.fecha) + '</b></div>' +
+                '<div class="recibo-fila"><span>Alumno:</span><b>' + App.escapar(r.alumnoNombre) + ' (DNI: ' + App.escapar(r.alumnoDni) + ')</b></div>' +
+                '<div class="recibo-fila"><span>Apoderado:</span><span>' + App.escapar(r.apoderado || '—') + '</span></div>' +
+                '<div class="recibo-fila"><span>Sección:</span><span>' + App.escapar(r.seccionDescripcion) + ' (' + App.escapar(r.anio) + ')</span></div>' +
+                '<hr style="border:none; border-top:1px dashed #cbd5e1; margin:8px 0;">' +
+                '<div class="recibo-fila"><span>Recibo Anulado Ref.:</span><b>' + App.escapar(r.reciboOrigenNumero || '—') + (r.reciboOrigenFecha ? ' (Emitido el ' + App.fecha(r.reciboOrigenFecha) + ')' : '') + '</b></div>' +
+                '<div class="recibo-fila"><span>Concepto Devuelto:</span><span>' + App.escapar(r.concepto) + '</span></div>' +
+                '<div class="recibo-fila"><span>Motivo:</span><span>' + App.escapar(r.motivoAnulacion || '—') + '</span></div>' +
+                '<div class="recibo-fila"><span>Medio de Devolución:</span><span>' + App.escapar(r.metodoPago || 'EFECTIVO') + '</span></div>' +
+                '<div class="recibo-fila"><span>Autorizado por:</span><b>' + App.escapar(r.anuladoPor || r.cajero) + '</b></div>' +
+                '<div class="recibo-total">' +
+                '  <div class="recibo-fila" style="margin:0;">' +
+                '    <span>MONTO DEVUELTO</span>' +
+                '    <span>S/ ' + Number(r.monto).toFixed(2) + '</span>' +
+                '  </div>' +
+                '</div>' +
+                '<div class="recibo-firmas">' +
+                '  <div class="recibo-firma-linea">Firma Administración</div>' +
+                '  <div class="recibo-firma-linea">Firma del Apoderado<br><small>(Recibí conforme)</small></div>' +
+                '</div>';
+            $('#areaImpresionRecibo').html(htmlDev);
+            return;
+        }
+
+        $('#tituloModalComprobante').text('Comprobante de Caja');
+        var avisoDevuelto = '';
+        if (r.estado === 'DEVUELTO') {
+            avisoDevuelto = '<div style="background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; padding:8px; border-radius:4px; text-align:center; font-size:12px; margin-bottom:10px;">' +
+                '<b>RECIBO DEVUELTO / ANULADO</b>' +
+                (r.boletaDevolucionNumero ? '<br>Sustentado con Boleta de Devolución: <b>' + App.escapar(r.boletaDevolucionNumero) + '</b>' : '') +
+                (r.motivoAnulacion ? '<br>Motivo: ' + App.escapar(r.motivoAnulacion) : '') +
+                '</div>';
+        }
+
+        var htmlRec =
+            '<div class="recibo-cabecera">' +
+            '  <h2>🏫 COLEGIO MATRÍCULA</h2>' +
+            '  <div style="font-size:11px; color:#64748b;">SISTEMA DE GESTIÓN ECONÓMICA</div>' +
+            '  <div style="font-size:14px; font-weight:bold; margin-top:6px;">' + App.escapar(r.numero) + '</div>' +
+            '</div>' +
+            avisoDevuelto +
+            '<div class="recibo-fila"><span>Fecha y Hora:</span><b>' + App.fecha(r.fecha) + '</b></div>' +
+            '<div class="recibo-fila"><span>Cajero / Usuario:</span><span>' + App.escapar(r.cajero) + '</span></div>' +
+            '<div class="recibo-fila"><span>Método de Pago:</span><span>' + App.escapar(r.metodoPago || 'EFECTIVO') + '</span></div>' +
+            '<hr style="border:none; border-top:1px dashed #cbd5e1; margin:8px 0;">' +
+            '<div class="recibo-fila"><span>Alumno:</span><b>' + App.escapar(r.alumnoNombre) + '</b></div>' +
+            '<div class="recibo-fila"><span>DNI Alumno:</span><span>' + App.escapar(r.alumnoDni) + '</span></div>' +
+            '<div class="recibo-fila"><span>Sección:</span><span>' + App.escapar(r.seccionDescripcion) + '</span></div>' +
+            '<div class="recibo-total">' +
+            '  <div class="recibo-fila" style="margin:0;">' +
+            '    <span>' + App.escapar(r.concepto) + '</span>' +
+            '    <span>S/ ' + Number(r.monto).toFixed(2) + '</span>' +
+            '  </div>' +
+            '</div>' +
+            '<div style="text-align:center; font-size:11px; color:#64748b; margin-top:12px;">' +
+            '  ¡Gracias por su puntualidad en los pagos!' +
+            '</div>';
+
+        $('#areaImpresionRecibo').html(htmlRec);
+    }
+
+    function cargarUltimosRecibos(matriculaId) {
+        var url = '/api/pagos/recibos' + (matriculaId ? '?matriculaId=' + matriculaId : '');
+        App.api('GET', url).done(function (lista) {
+            if (!lista.length) {
+                $('#ultimosRecibos').html('<em>No hay comprobantes registrados</em>');
+                return;
+            }
+            var html = lista.slice(0, 8).map(function (r) {
+                var esDev = r.tipo === 'DEVOLUCION';
+                var etq = '';
+                if (esDev) {
+                    etq = '<span class="badge-debe" style="margin-left:4px;">DEVOLUCIÓN</span>';
+                } else if (r.estado === 'DEVUELTO') {
+                    etq = '<span class="badge-devuelta" style="margin-left:4px;">DEVUELTO</span>';
+                } else {
+                    etq = '<span class="badge-pagado" style="margin-left:4px;">EMITIDO</span>';
+                }
+                return '<div style="padding:6px 0; border-bottom:1px solid #eee;">' +
+                       '  <b>' + App.escapar(r.numero) + '</b> - S/ ' + Number(r.monto).toFixed(2) + etq + '<br>' +
+                       '  <span style="color:#555;">' + App.escapar(r.concepto) + '</span><br>' +
+                       '  <a href="#" class="link-rec" data-id="' + r.id + '" style="font-size:11px;">' + (esDev ? '🖨 Ver boleta de devolución' : '📄 Ver comprobante') + '</a>' +
+                       '</div>';
+            }).join('');
+            $('#ultimosRecibos').html(html);
+        });
+    }
+
+    function abrirModalAnulacionDesdeCuenta(cc) {
+        if (!cc) return;
+        var esInscrita = cc.estadoMatricula === 'INSCRITA';
+        var recibosEmitidos = (cc.recibos || []).filter(function (r) {
+            return r.tipo === 'INGRESO' && r.estado === 'EMITIDO';
+        }).sort(function (a, b) { return a.id - b.id; });
+
+        var seccionRecibosHtml = '';
+        if (!esInscrita) {
+            var filas = recibosEmitidos.length
+                ? recibosEmitidos.map(function (r) {
+                    return '<label class="item-recibo-dev">' +
+                        '<div style="display:flex; align-items:center; gap:10px;">' +
+                        '  <input type="checkbox" class="chk-recibo-dev" value="' + r.id + '" data-monto="' + r.monto + '" style="width:auto; margin:0;">' +
+                        '  <div>' +
+                        '    <b>' + App.escapar(r.numero) + '</b> · ' + App.escapar(r.concepto) + '<br>' +
+                        '    <small style="color:#64748b;">Emitido: ' + App.fecha(r.fecha) + ' · Medio original: ' + App.escapar(r.metodoPago || 'EFECTIVO') + '</small>' +
+                        '  </div>' +
+                        '</div>' +
+                        '<b style="color:var(--azul); white-space:nowrap;">S/ ' + Number(r.monto).toFixed(2) + '</b>' +
+                        '</label>';
+                }).join('')
+                : '<div style="padding:12px; color:#64748b; text-align:center;">No hay recibos de ingreso vigentes para reembolsar</div>';
+
+            seccionRecibosHtml =
+                '<div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">' +
+                '  <label style="font-weight:bold; font-size:13px; margin:0;">Selecciona los recibos pagados a reembolsar (opcional):</label>' +
+                '  <div style="font-size:12px;">' +
+                '    <a href="#" id="linkMarcarTodos">Marcar todos</a> · <a href="#" id="linkDesmarcarTodos">Ninguno</a>' +
+                '  </div>' +
+                '</div>' +
+                '<div class="lista-recibos-devolucion">' + filas + '</div>' +
+                '<div class="alerta-warning" style="margin-bottom:12px;">' +
+                '  <div>Recibos marcados para reembolso: <b id="lblCantDev">0</b> (se emitirá 1 boleta <b>DEV-00000X</b> por cada recibo marcado)</div>' +
+                '  <div style="margin-top:4px; font-size:14px;">Monto total a devolver: <b id="lblTotalDev" style="color:var(--rojo);">S/ 0.00</b></div>' +
+                '</div>' +
+                '<div class="campo" id="campoMetodoDev" hidden style="margin-bottom:12px; max-width:240px;">' +
+                '  <label for="metodoDevolucion">Medio de Devolución</label>' +
+                '  <select id="metodoDevolucion">' +
+                '    <option value="EFECTIVO">Efectivo</option>' +
+                '    <option value="TRANSFERENCIA">Transferencia</option>' +
+                '    <option value="YAPE/PLIN">Yape / Plin</option>' +
+                '    <option value="TARJETA">Tarjeta</option>' +
+                '  </select>' +
+                '</div>';
+        }
+
+        var $fondo = $('<div class="modal-fondo"><form class="modal" style="max-width:560px;">' +
+            '<h2>' + (esInscrita ? 'Anular Inscripción' : 'Anular Matrícula y Emitir Boletas de Devolución') + '</h2>' +
+            '<p style="margin-bottom:10px;"><b>' + App.escapar(cc.alumnoNombre) + '</b> (DNI: ' + App.escapar(cc.alumnoDni) + ')<br>' +
+            '<small>Sección: ' + App.escapar(cc.seccionDescripcion) + ' (' + cc.anio + ')</small></p>' +
+            '<div class="campo" style="margin-bottom:12px;">' +
+            '  <label for="motivoAnulacion">Motivo de la anulación / retiro *</label>' +
+            '  <input type="text" id="motivoAnulacion" maxlength="200" required placeholder="Ej. Desistimiento antes del inicio de clases / Retiro por traslado">' +
+            '</div>' +
+            seccionRecibosHtml +
+            '<div class="botones">' +
+            '  <button type="button" class="btn-gris cancelar">Cancelar</button>' +
+            '  <button type="submit" class="btn-rojo">Confirmar Anulación</button>' +
+            '</div>' +
+            '</form></div>');
+
+        $('body').append($fondo);
+        $fondo.find('#motivoAnulacion').focus();
+
+        function actualizarResumen() {
+            var total = 0;
+            var cant = 0;
+            $fondo.find('.chk-recibo-dev:checked').each(function () {
+                cant++;
+                total += Number($(this).data('monto')) || 0;
+            });
+            $fondo.find('#lblCantDev').text(cant);
+            $fondo.find('#lblTotalDev').text('S/ ' + total.toFixed(2));
+            $fondo.find('#campoMetodoDev').prop('hidden', cant === 0);
+        }
+
+        $fondo.on('change', '.chk-recibo-dev', actualizarResumen);
+        $fondo.on('click', '#linkMarcarTodos', function (e) {
+            e.preventDefault();
+            $fondo.find('.chk-recibo-dev').prop('checked', true);
+            actualizarResumen();
+        });
+        $fondo.on('click', '#linkDesmarcarTodos', function (e) {
+            e.preventDefault();
+            $fondo.find('.chk-recibo-dev').prop('checked', false);
+            actualizarResumen();
+        });
+        $fondo.on('click', '.cancelar', function () { $fondo.remove(); });
+
+        $fondo.on('submit', 'form', function (e) {
+            e.preventDefault();
+            var motivo = $fondo.find('#motivoAnulacion').val().trim();
+            if (!motivo) return;
+
+            var ids = [];
+            $fondo.find('.chk-recibo-dev:checked').each(function () {
+                ids.push(Number($(this).val()));
+            });
+            var metodo = $fondo.find('#metodoDevolucion').val() || 'EFECTIVO';
+
+            $fondo.find('[type=submit]').prop('disabled', true).text('Procesando...');
+
+            App.api('POST', '/api/matriculas/' + cc.matriculaId + '/anular', {
+                motivo: motivo,
+                recibosADevolverIds: ids,
+                metodoDevolucion: metodo
+            }).done(function (res) {
+                $fondo.remove();
+                cargarCuenta(cc.matriculaId);
+                var boletas = res.boletasDevolucion || [];
+                if (boletas.length > 0) {
+                    App.toast('✔ Matrícula anulada y ' + boletas.length + ' boleta(s) de devolución emitida(s)', 'ok');
+                    mostrarReciboModal(boletas[0].id);
+                } else {
+                    App.toast('✔ Matrícula anulada correctamente', 'ok');
+                }
+            }).fail(function (xhr) {
+                if (xhr.status !== 401) App.toast(App.mensajeError(xhr), 'error');
+                $fondo.find('[type=submit]').prop('disabled', false).text('Confirmar Anulación');
+            });
+        });
+    }
+
+    $(document).ready(function () {
+
+        // Buscador de alumno
+        var timerBusqueda;
+        $('#buscarAlumno').on('input', function () {
+            clearTimeout(timerBusqueda);
+            var q = $(this).val().trim();
+            if (q.length < 2) {
+                $('#listaResultados').empty();
+                return;
+            }
+            timerBusqueda = setTimeout(function () {
+                App.api('GET', '/api/matriculas?q=' + encodeURIComponent(q)).done(function (res) {
+                    var $ul = $('#listaResultados').empty();
+                    if (!res.length) {
+                        $ul.append('<li><small>No se encontraron inscripciones ni matrículas</small></li>');
+                        return;
+                    }
+                    res.forEach(function (m) {
+                        var estColor = m.estado === 'MATRICULADA' ? 'green' : (m.estado === 'INSCRITA' ? '#d97706' : 'red');
+                        var $li = $('<li>')
+                            .html('<b>' + App.escapar(m.alumno) + '</b> (DNI: ' + m.alumnoDni + ')<br>' +
+                                  '<small>' + m.seccion + ' · Estado: <span style="color:' + estColor + '; font-weight:bold;">' + App.nombre(m.estado) + '</span></small>')
+                            .on('click', function () {
+                                $('#listaResultados').empty();
+                                $('#buscarAlumno').val(m.alumno);
+                                cargarCuenta(m.id);
+                            });
+                        $ul.append($li);
+                    });
+                }).fail(function (xhr) {
+                    $('#listaResultados').empty();
+                    App.toast(App.mensajeError(xhr), 'error');
+                });
+            }, 300);
+        });
+
+        // Cobrar Matricula
+        $('#btnPagarMatricula').on('click', cobrarMatricula);
+
+        // Anular Matricula desde Cuenta Corriente
+        $(document).on('click', '#btnAnularDesdeCuenta', function () {
+            if (cuentaActual) abrirModalAnulacionDesdeCuenta(cuentaActual);
+        });
+
+        // Cobrar Cuota mensual
+        $(document).on('click', '.btn-cobrar-cuota', function () {
+            var cuotaId = $(this).data('id');
+            var mes = $(this).data('mes');
+            var monto = $(this).data('monto');
+            cobrarCuota(cuotaId, mes, monto);
+        });
+
+        // Ver recibo o boleta de devolución
+        $(document).on('click', '.btn-ver-recibo', function () {
+            var rId = $(this).data('recibo');
+            if (rId) mostrarReciboModal(rId);
+        });
+
+        // Ver recibo desde lista lateral
+        $(document).on('click', '.link-rec', function (e) {
+            e.preventDefault();
+            mostrarReciboModal($(this).data('id'));
+        });
+
+        // Modal Recibo
+        $('#btnCerrarModalRecibo, #btnListoRecibo').on('click', function () {
+            $('#modalRecibo').prop('hidden', true);
+        });
+        $('#btnImprimirRecibo').on('click', function () {
+            window.print();
+        });
+
+        // Iniciar sesion y websocket
+        App.iniciar().then(function () {
+            var params = new URLSearchParams(window.location.search);
+            var mId = params.get('matriculaId');
+            if (mId) {
+                cargarCuenta(Number(mId));
+            } else {
+                cargarUltimosRecibos();
+            }
+
+            App.escuchar('/topic/vacantes', function () {
+                if (matriculaActualId) cargarCuenta(matriculaActualId);
+            });
+        });
+
+    });
+</script>
+
+</body>
+</html>
